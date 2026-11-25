@@ -1,30 +1,26 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Users,
-  CheckCircle2,
-  Wallet,
+  Plus,
+  Search,
+  Download,
   Receipt,
-  Landmark,
-  ArrowUpRight,
-  CalendarDays,
+  ArrowDownToLine,
 } from "lucide-react";
-import Link from "next/link";
+import * as XLSX from "xlsx";
 
 // ==============================
 // TYPES
 // ==============================
 
-type Data = {
-  members: number;
-  paid: number;
-  total_income: string;
-  total_expenses: string;
-  total_balance: string;
-  week: string;
-  last_payment_date: string;
+type Expense = {
+  id: number;
+  category: string;
+  description: string;
+  amount: string;
+  spent_at: string;
 };
 
 // ==============================
@@ -50,232 +46,400 @@ const formatDate = (value: string) => {
 };
 
 // ==============================
-// DASHBOARD
+// EXPENSES
 // ==============================
 
-export default function Dashboard() {
-  const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState("");
+export default function Expenses() {
+  const [rows, setRows] = useState<Expense[]>([]);
 
-  // Mengambil ringkasan keuangan dari API.
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("Operasional");
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+
+  const [message, setMessage] = useState("");
+  const [role, setRole] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  // ==============================
+  // AUTHENTICATION
+  // ==============================
+
+  // Mengambil role pengguna dari sesi.
   useEffect(() => {
-    async function loadDashboard() {
+    async function loadSession() {
       try {
-        const response = await fetch("/api/summary", {
+        const response = await fetch("/api/auth/session", {
           cache: "no-store",
         });
 
         const result = await response.json();
 
-        if (!response.ok || result.error) {
-          throw new Error(
-            result.error || "Gagal memuat ringkasan keuangan."
-          );
-        }
-
-        setData(result);
+        setRole(result.role || "");
       } catch {
-        setError("Tidak dapat terhubung ke server.");
+        setRole("");
       }
     }
 
-    loadDashboard();
+    loadSession();
   }, []);
 
-  // Data statistik dashboard.
-  const stats = [
-    {
-      label: "Anggota aktif",
-      value: data?.members ?? "—",
-      description: "Siswa terdaftar",
-      icon: Users,
-    },
-    {
-      label: "Sudah lunas",
-      value: data?.paid ?? "—",
-      description: "Minggu berjalan",
-      icon: CheckCircle2,
-    },
-    {
-      label: "Total pemasukan",
-      value: data ? money(data.total_income) : "—",
-      description: "Akumulasi seluruh minggu",
-      icon: Wallet,
-    },
-    {
-      label: "Total pengeluaran",
-      value: data ? money(data.total_expenses) : "—",
-      description: "Seluruh catatan",
-      icon: Receipt,
-    },
-  ];
+  // ==============================
+  // FETCH EXPENSES
+  // ==============================
+
+  // Mengambil riwayat pengeluaran berdasarkan pencarian.
+  const loadExpenses = useCallback(async () => {
+    setLoading(true);
+
+    try {
+      const response = await fetch(
+        `/api/expenses?q=${encodeURIComponent(query)}`,
+        { cache: "no-store" }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Gagal memuat pengeluaran."
+        );
+      }
+
+      setRows(result.expenses || []);
+    } catch {
+      setMessage("Tidak dapat memuat riwayat pengeluaran.");
+    } finally {
+      setLoading(false);
+    }
+  }, [query]);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [loadExpenses]);
+
+  // ==============================
+  // EXPORT EXCEL
+  // ==============================
+
+  // Mengunduh data yang sedang ditampilkan ke Excel.
+  function exportExcel() {
+    const worksheet = XLSX.utils.json_to_sheet(
+      rows.map((item) => ({
+        Tanggal: formatDate(item.spent_at),
+        Kategori: item.category,
+        Deskripsi: item.description,
+        Nominal: Number(item.amount),
+      }))
+    );
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      "Pengeluaran"
+    );
+
+    XLSX.writeFile(
+      workbook,
+      "KasKuLine-Riwayat-Pengeluaran.xlsx"
+    );
+  }
+
+  // ==============================
+  // ADD EXPENSE
+  // ==============================
+
+  // Menambahkan catatan pengeluaran melalui sesi admin.
+  async function addExpense(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    setSaving(true);
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/expenses", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          category,
+          description,
+          amount,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Gagal menyimpan pengeluaran."
+        );
+      }
+
+      setMessage("Pengeluaran berhasil dicatat.");
+
+      setDescription("");
+      setAmount("");
+
+      await loadExpenses();
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan saat menyimpan."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // ==============================
+  // RENDER
+  // ==============================
 
   return (
     <>
       {/* HEADER */}
       <header className="topbar">
         <div>
-          <div className="eyebrow">RINGKASAN KEUANGAN</div>
+          <div className="eyebrow">
+            ARSIP KEUANGAN KELUAR
+          </div>
 
-          <h1 className="page-title">Dashboard</h1>
+          <h1 className="page-title">
+            Pengeluaran
+          </h1>
 
           <p className="page-subtitle">
-            Pantau kas kelas dan pembayaran minggu berjalan.
+            Kelola dan pantau seluruh catatan pengeluaran kas kelas.
           </p>
         </div>
 
-        <Link href="/payments" className="btn btn-primary">
-          Kelola pembayaran
-          <ArrowUpRight size={16} />
-        </Link>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={exportExcel}
+          disabled={!rows.length}
+        >
+          <Download size={16} />
+          Unduh Excel
+        </button>
       </header>
 
-      {/* ERROR MESSAGE */}
-      {error && (
-        <div className="notice">
-          {error}
-        </div>
-      )}
+      {/* CONTENT */}
+      <section className="grid two-col expenses-layout">
 
-      {/* STATISTICS */}
-      <section className="grid stats">
-        {stats.map((item) => {
-          const Icon = item.icon;
+        {/* EXPENSE HISTORY */}
+        <article className="card expense-history">
 
-          return (
-            <article className="card stat-card" key={item.label}>
-              <div className="card-head">
-                <span className="stat-label">
-                  {item.label}
-                </span>
-
-                <span className="stat-icon">
-                  <Icon size={19} />
-                </span>
+          <div className="card-head">
+            <div>
+              <div className="card-title">
+                Riwayat pengeluaran
               </div>
 
-              <div className="stat-value">
-                {item.value}
-              </div>
-
-              <p className="stat-note">
-                {item.description}
+              <p className="small muted">
+                Seluruh transaksi keuangan keluar.
               </p>
-            </article>
-          );
-        })}
-      </section>
+            </div>
 
-      {/* TOTAL BALANCE */}
-      <section className="card balance-card">
-        <div className="balance-heading">
-          <div className="stat-icon">
-            <Landmark size={19} />
+            <span className="pill">
+              {rows.length} catatan
+            </span>
           </div>
 
-          <div>
-            <div className="eyebrow">
-              TOTAL KESELURUHAN
+          {/* SEARCH */}
+          <div className="toolbar">
+            <Search size={17} />
+
+            <input
+              className="input"
+              type="search"
+              placeholder="Cari kategori atau deskripsi..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+
+          {/* TABLE */}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Keperluan</th>
+                  <th>Nominal</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {rows.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <span className="expense-date">
+                        {formatDate(item.spent_at)}
+                      </span>
+                    </td>
+
+                    <td>
+                      <div className="expense-category">
+                        {item.category}
+                      </div>
+
+                      <p className="small muted">
+                        {item.description}
+                      </p>
+                    </td>
+
+                    <td>
+                      <span className="expense-amount">
+                        {money(item.amount)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* EMPTY / LOADING */}
+            {loading && (
+              <div className="empty">
+                Memuat riwayat pengeluaran...
+              </div>
+            )}
+
+            {!loading && rows.length === 0 && (
+              <div className="empty">
+                <Receipt size={30} />
+
+                <p>Belum ada pengeluaran.</p>
+
+                <span className="small muted">
+                  Catatan pengeluaran akan muncul di sini.
+                </span>
+              </div>
+            )}
+          </div>
+        </article>
+
+        {/* ADMIN FORM */}
+        {role === "admin" ? (
+          <article className="card expense-form-card">
+
+            <div className="card-head">
+              <div>
+                <div className="card-title">
+                  Catat pengeluaran
+                </div>
+
+                <p className="small muted">
+                  Tambahkan transaksi baru ke kas kelas.
+                </p>
+              </div>
+
+              <span className="stat-icon">
+                <Plus size={19} />
+              </span>
+            </div>
+
+            <form onSubmit={addExpense}>
+
+              <div className="field">
+                <label htmlFor="expense-category">
+                  Kategori
+                </label>
+
+                <input
+                  id="expense-category"
+                  className="input"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="Contoh: Operasional"
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="expense-description">
+                  Deskripsi
+                </label>
+
+                <textarea
+                  id="expense-description"
+                  className="textarea"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Contoh: Membeli alat kebersihan"
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="expense-amount">
+                  Nominal pengeluaran
+                </label>
+
+                <input
+                  id="expense-amount"
+                  className="input"
+                  type="number"
+                  min="1"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="Contoh: 50000"
+                  required
+                />
+              </div>
+
+              {message && (
+                <div className="notice">
+                  {message}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary expense-submit"
+                disabled={saving}
+              >
+                <Plus size={16} />
+
+                {saving
+                  ? "Menyimpan..."
+                  : "Simpan pengeluaran"}
+              </button>
+
+            </form>
+          </article>
+        ) : (
+
+          /* USER INFORMATION */
+          <article className="card">
+            <div className="card-head">
+              <div className="card-title">
+                Akses pengguna
+              </div>
+
+              <span className="stat-icon">
+                <ArrowDownToLine size={19} />
+              </span>
             </div>
 
             <p className="small muted">
-              Saldo kas kelas saat ini
+              Kamu dapat melihat dan mencari seluruh riwayat
+              pengeluaran. Penambahan atau perubahan data
+              hanya tersedia untuk admin.
             </p>
-          </div>
-        </div>
+          </article>
 
-        <div className="stat-value balance-value">
-          {data ? money(data.total_balance) : "—"}
-        </div>
-
-        <p className="small muted">
-          Total pemasukan dikurangi seluruh pengeluaran.
-          Saldo tidak direset setiap minggu.
-        </p>
-      </section>
-
-      {/* INFORMATION AND QUICK ACCESS */}
-      <section className="grid two-col">
-
-        {/* ACTIVE PERIOD */}
-        <article className="card">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">
-                Periode pembayaran aktif
-              </h2>
-
-              <p className="small muted">
-                Mulai pembayaran {data ? formatDate(data.week) : "—"}
-              </p>
-            </div>
-
-            <span className="pill pill-green">
-              Minggu berjalan
-            </span>
-          </div>
-
-          <div className="settings-row">
-            <span className="small muted">
-              <CalendarDays size={14} /> Terakhir pembayaran
-            </span>
-
-            <b>
-              {data ? formatDate(data.last_payment_date) : "—"}
-            </b>
-          </div>
-
-          <div className="settings-row">
-            <span className="small muted">
-              Siswa lunas minggu ini
-            </span>
-
-            <b>
-              {data?.paid ?? 0} / {data?.members ?? 0}
-            </b>
-          </div>
-
-          <p className="small muted">
-            Pada Senin berikutnya, status pembayaran periode baru
-            dimulai dari Belum bayar. Riwayat pembayaran dan
-            saldo kas tetap tersimpan.
-          </p>
-        </article>
-
-        {/* QUICK ACCESS */}
-        <article className="card">
-          <h2 className="card-title">
-            Akses cepat
-          </h2>
-
-          <div className="quick-links">
-            <Link href="/members" className="btn">
-              <Users size={17} />
-              Kelola anggota
-              <ArrowUpRight size={15} />
-            </Link>
-
-            <Link href="/expenses" className="btn">
-              <Receipt size={17} />
-              Catat pengeluaran
-              <ArrowUpRight size={15} />
-            </Link>
-
-            <Link href="/ledger" className="btn">
-              <Landmark size={17} />
-              Buku kas & riwayat
-              <ArrowUpRight size={15} />
-            </Link>
-
-            <Link href="/settings" className="btn">
-              Pengaturan kelas
-              <ArrowUpRight size={15} />
-            </Link>
-          </div>
-        </article>
+        )}
 
       </section>
     </>
   );
 }
-
