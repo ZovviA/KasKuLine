@@ -8,21 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@types/bcryptjs':
-        specifier: ^2.4.6
-        version: 2.4.6
-      '@types/node':
-        specifier: ^22.15.30
-        version: 22.20.5
-      '@types/pg':
-        specifier: ^8.15.4
-        version: 8.23.1
-      '@types/react':
-        specifier: ^19.1.6
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19.1.6
-        version: 19.3.0(@types/react@19.3.0)
       bcryptjs:
         specifier: ^3.0.2
         version: 3.0.3
@@ -51,6 +36,21 @@ importers:
         specifier: ^0.18.5
         version: 0.18.5
     devDependencies:
+      '@types/bcryptjs':
+        specifier: ^2.4.6
+        version: 2.4.6
+      '@types/node':
+        specifier: ^22.15.30
+        version: 22.20.5
+      '@types/pg':
+        specifier: ^8.15.4
+        version: 8.23.1
+      '@types/react':
+        specifier: ^19.1.6
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.1.6
+        version: 19.3.0(@types/react@19.3.0)
       eslint:
         specifier: ^9.34.0
         version: 9.39.5(supports-color@7.2.0)
